@@ -128,6 +128,29 @@
   #achieve-toast .a-title { font-size:13px; font-weight:900; letter-spacing:2px; color:#ffd166; }
   #achieve-toast .a-name { margin-top:3px; font-size:17px; font-weight:900; color:#fff; }
   #achieve-toast .a-desc { margin-top:2px; font-size:12.5px; color:#d9d2ff; font-weight:600; }
+  /* ===== 视觉打磨 v4（追加覆盖，不改原规则） ===== */
+  .title, .result-score {
+    background:linear-gradient(100deg,#ffffff 10%,#ffd9a0 38%,#ff9e7d 55%,#ffe9a8 72%,#ffffff 92%);
+    background-size:220% 100%;
+    -webkit-background-clip:text; background-clip:text;
+    animation:titleShine 5.5s ease-in-out infinite;
+  }
+  @keyframes titleShine { 0%,100%{ background-position:0% 0; } 50%{ background-position:100% 0; } }
+  .big-btn { position:relative; overflow:hidden; }
+  .big-btn::after { content:""; position:absolute; top:0; bottom:0; left:-70%; width:45%;
+    background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);
+    transform:skewX(-18deg); transition:left .55s ease; pointer-events:none; }
+  .big-btn:hover::after, .big-btn:focus-visible::after { left:125%; }
+  .result-grid div { padding:10px 14px 9px; border-radius:16px;
+    background:rgba(24,20,64,.42); border:1px solid rgba(255,255,255,.16);
+    backdrop-filter:blur(7px); box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 8px 24px rgba(0,0,0,.28); }
+  .keys b { box-shadow:inset 0 1px 0 rgba(255,255,255,.22), 0 3px 8px rgba(0,0,0,.3); }
+  .skin-btn.on { transform:translateY(-1px); }
+  .icon-btn, .power, .ghost-btn, .skin-btn { box-shadow:inset 0 1px 0 rgba(255,255,255,.16); }
+  @media (prefers-reduced-motion: reduce) {
+    .title, .result-score, .big-btn { animation:none; }
+    .big-btn::after { display:none; }
+  }
 </style>
 </head>
 <body>
@@ -154,8 +177,8 @@
       <div class="power" id="pow-double">⭐ 双倍 <span class="bar"><i></i></span></div>
       <div class="power" id="pow-slow">⏳ 慢动作 <span class="bar"><i></i></span></div>
     </div>
-    <div id="achieve-toast"><div class="a-title">🏅 成就解锁</div><div class="a-name"></div><div class="a-desc"></div></div>
   </div>
+  <div id="achieve-toast"><div class="a-title">🏅 成就解锁</div><div class="a-name"></div><div class="a-desc"></div></div>
 
   <div id="touch">
     <div class="t-group">
@@ -172,6 +195,8 @@
     <div class="subtitle">Starlight Dash</div>
     <div class="tagline">陪发光小狐狸穿越星空山峦，收集星尘，别撞上尖刺！</div>
     <button class="big-btn" id="btn-start">开始奔跑</button>
+    <button class="ghost-btn" id="btn-daily">📅 每日挑战</button>
+    <div class="best" id="menu-daily" style="margin-top:10px;color:#ffe2ae"></div>
     <div class="keys">
       <span><b>空格</b><b>↑</b>跳跃 · 再按二段跳</span>
       <span><b>↓</b>滑铲 / 快速下落</span>
@@ -358,6 +383,7 @@ const els = {
   banner:$("banner"), bannerTitle:$("banner-title"), bannerSub:$("banner-sub"),
   finalRank:$("final-rank"), finalRecords:$("final-records"), tDash:$("t-dash"),
   achieveToast:$("achieve-toast"), menuAchieve:$("menu-achieve"), btnShare:$("btn-share"),
+  menuDaily:$("menu-daily"),
 };
 els.powBars = { magnet:els.powMagnet.querySelector(".bar i"), shield:els.powShield.querySelector(".bar i"),
                 double:els.powDouble.querySelector(".bar i"), dash:els.powDash.querySelector(".bar i"),
@@ -367,6 +393,58 @@ function saveNum(key, v){ try { localStorage.setItem(key, String(v)); } catch(e)
 let best = loadNum("starlight-dash-best");
 let bestDist = loadNum("starlight-dash-best-dist");
 let bestCombo = loadNum("starlight-dash-best-combo");
+
+/* 每日挑战：日期种子伪随机。玩法随机走 gameRng（grnd/grand），
+   粒子/流星/音乐等视觉音频随机继续用 Math.random/rand，互不污染。 */
+let gameRng = Math.random;
+function grnd(){ return gameRng(); }
+function grand(a, b){ return a + gameRng() * (b - a); }
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function hashSeed(str){                       // FNV-1a
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function todayStr(d){
+  d = d || new Date();
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+/* 今日记录单独存档，不与普通最佳（starlight-dash-best 等）冲突 */
+function loadDaily(){
+  try {
+    const r = JSON.parse(localStorage.getItem("starlight-dash-daily") || "null");
+    if (r && r.date === todayStr())
+      return { date:r.date, best:r.best|0, bestDist:r.bestDist|0, plays:r.plays|0 };
+  } catch(e) {}
+  return { date:todayStr(), best:0, bestDist:0, plays:0 };
+}
+let dailyRecord = loadDaily();
+function saveDaily(){
+  try { localStorage.setItem("starlight-dash-daily", JSON.stringify(dailyRecord)); } catch(e) {}
+}
+function setupDailyRng(){
+  gameRng = state.daily
+    ? mulberry32(hashSeed("starlight-dash-daily:" + state.dailyDate))
+    : Math.random;
+}
+function refreshDailyLine(){
+  if (!els.menuDaily) return;
+  const today = todayStr();
+  const rec = dailyRecord.date === today ? dailyRecord : null;
+  els.menuDaily.textContent = rec && rec.plays > 0
+    ? "📅 " + today + " 每日挑战 · 今日最佳 " + rec.best.toLocaleString() +
+      "（" + rec.bestDist + "m）· 已完成 " + rec.plays + " 次"
+    : "📅 " + today + " 每日挑战 · 今天的星尘布局已生成，同图刷最佳！";
+}
 try { if (localStorage.getItem("starlight-dash-muted") === "1") AudioSys.muted = true; } catch(e) {}
 els.btnMute.textContent = AudioSys.muted ? "🔇" : "🔊";
 
@@ -401,8 +479,12 @@ const ACHIEVEMENTS = [
   { id:"score4000",name:"夜空猎手", desc:"单局得分达到 4000", test:() => state.score >= 4000 },
 ];
 let unlockedAch = new Set();
-try { unlockedAch = new Set(JSON.parse(localStorage.getItem("starlight-dash-achievements") || "[]")); } catch(e) {}
-let achieveQueue = [], achieveShowing = false;
+try {
+  const rawAch = JSON.parse(localStorage.getItem("starlight-dash-achievements") || "[]");
+  if (Array.isArray(rawAch))
+    unlockedAch = new Set(rawAch.filter(id => ACHIEVEMENTS.some(a => a.id === id)));
+} catch(e) {}
+let achieveQueue = [], achieveShowing = false, achieveT = 0, achieveGap = false;
 function refreshAchieveLine(){
   if (els.menuAchieve) els.menuAchieve.textContent =
     "🏅 成就 " + unlockedAch.size + " / " + ACHIEVEMENTS.length +
@@ -416,7 +498,7 @@ function showNextAchieve(){
   els.achieveToast.querySelector(".a-desc").textContent = a.desc;
   els.achieveToast.classList.add("show");
   AudioSys.milestone();
-  setTimeout(() => { els.achieveToast.classList.remove("show"); setTimeout(showNextAchieve, 340); }, 2600);
+  achieveT = 2.6; achieveGap = false;  // 由 update 推进，暂停冻结
 }
 function checkAchievements(){
   for (const a of ACHIEVEMENTS) {
@@ -433,12 +515,13 @@ refreshAchieveLine();
 
 const state = {
   mode:"menu",            // menu | playing | paused | over
-  time:0, worldX:0, speed:0, baseSpeed:330, distance:0,
+  time:0, worldX:0, speed:0, baseSpeed:355, distance:0,
   score:0, stars:0, golden:0, combo:0, maxCombo:0, comboTimer:0,
   shake:0, flash:0, slowmo:0, dayT:.12,
   spawnIn:600, powerIn:2600,
   magnet:0, shield:0, double:0, slow:0, invuln:0,
-  nextMilestone:500, passedBest:false, bannerCd:0, deathTimer:0,
+  nextMilestone:500, passedBest:false, bannerCd:0, bannerT:0, deathTimer:0,
+  daily:false, dailyDate:"",   // 每日挑战模式与本局日期（跨午夜以开局日期为准）
 };
 const player = {
   x:190, y:GROUND_Y, vy:0, w:46, h:44,
@@ -450,12 +533,13 @@ let bgStars = [], shooting = null, shootTimer = 3;
 for (let i = 0; i < 170; i++) bgStars.push({ x:Math.random()*W, y:Math.random()*H*.72, r:rand(.6,2.1), tw:rand(0,TAU), sp:rand(.4,1.4) });
 
 function resetGame(){
+  setupDailyRng();               // 每日模式每次重开都从同一种子重放布局
   state.time = 0; state.worldX = 0; state.speed = state.baseSpeed; state.distance = 0;
   state.score = 0; state.stars = 0; state.golden = 0; state.combo = 0; state.maxCombo = 0; state.comboTimer = 0;
   state.shake = 0; state.flash = 0; state.slowmo = 0;
-  state.spawnIn = 700; state.powerIn = rand(2200, 3400);
+  state.spawnIn = 700; state.powerIn = grand(2200, 3400);
   state.magnet = 0; state.shield = 0; state.double = 0; state.slow = 0; state.invuln = 0;
-  state.nextMilestone = 500; state.passedBest = best <= 0; state.bannerCd = 0; state.deathTimer = 0;
+  state.nextMilestone = 500; state.passedBest = (state.daily ? dailyRecord.best : best) <= 0; state.bannerCd = 0; state.bannerT = 0; state.deathTimer = 0;
   jumpSources.clear(); slideSources.clear(); player.jumpHeld = false;
   els.banner.classList.remove("show");
   player.y = GROUND_Y; player.vy = 0; player.grounded = true; player.jumps = 0;
@@ -472,13 +556,17 @@ function setMode(m){
   els.touch.classList.toggle("playing", m === "playing");
   els.btnPause.textContent = m === "paused" ? "▶" : "⏸";
   els.btnPause.title = m === "paused" ? "继续 (P)" : "暂停 (P)";
-  if (m === "menu") refreshAchieveLine();
+  if (m === "menu") { state.daily = false; refreshAchieveLine(); refreshDailyLine(); }  // 回主页 = 退出每日挑战
   if (m === "menu") els.menuBest.textContent = best > 0
     ? "🏆 最佳成绩 " + best.toLocaleString() + (bestDist > 0 ? " · 最远 " + bestDist + "m · 最高连击 " + bestCombo : "")
     : "第一次来？收集星尘，跑得越远分越高！";
 }
-function startGame(){
+function startGame(dailyFlag){
+  // 多个按钮把 click 事件对象直接传进来：只有严格 true/false 才切换模式，
+  // 不传参/传事件 = 保持当前模式（结算再来一局、暂停重开、空格重开都同模式重试）
+  if (dailyFlag === true || dailyFlag === false) state.daily = dailyFlag;
   AudioSys.init(); resetGame(); setMode("playing"); AudioSys.startMusic();
+  if (state.daily) showBanner("📅 每日挑战", state.dailyDate + " · 今日布局固定，刷出你的最佳");
 }
 function pauseGame(){ if (state.mode === "playing") { setMode("paused"); } }
 function resumeGame(){ if (state.mode === "paused") { AudioSys.init(); setMode("playing"); } }
@@ -491,26 +579,43 @@ function gameOver(){
 }
 function showOver(){
   const final = Math.floor(state.score), dist = Math.floor(state.distance);
-  const recScore = final > best, recDist = dist > bestDist, recCombo = state.maxCombo > bestCombo && state.maxCombo >= 8;
-  if (recScore) { best = final; saveNum("starlight-dash-best", best); }
-  if (recDist) { bestDist = dist; saveNum("starlight-dash-best-dist", bestDist); }
+  let recScore, recDist, recCombo;
+  if (state.daily) {  // 每日成绩只写今日记录，不污染普通最佳（布局可背板）
+    if (dailyRecord.date !== state.dailyDate)   // 跨午夜打完：记在开局日期名下
+      dailyRecord = { date:state.dailyDate, best:0, bestDist:0, plays:0 };
+    recScore = final > dailyRecord.best;
+    recDist = dist > dailyRecord.bestDist;
+    recCombo = state.maxCombo > bestCombo && state.maxCombo >= 8;
+    if (recScore) dailyRecord.best = final;
+    if (recDist) dailyRecord.bestDist = dist;
+    dailyRecord.plays++;   // 结算时才计数，中途回主页不计数
+    saveDaily();
+  } else {
+    recScore = final > best; recDist = dist > bestDist;
+    recCombo = state.maxCombo > bestCombo && state.maxCombo >= 8;
+    if (recScore) { best = final; saveNum("starlight-dash-best", best); }
+    if (recDist) { bestDist = dist; saveNum("starlight-dash-best-dist", bestDist); }
+  }
   if (state.maxCombo > bestCombo) { bestCombo = state.maxCombo; saveNum("starlight-dash-best-combo", bestCombo); }
   els.finalScore.textContent = final.toLocaleString();
   els.finalDist.textContent = dist + "m";
   els.finalStars.textContent = state.stars;
   els.finalCombo.textContent = state.maxCombo;
-  els.finalBest.textContent = best.toLocaleString();
+  els.finalBest.textContent = (state.daily ? dailyRecord.best : best).toLocaleString();
   const rank = final >= 6000 ? ["S", "星尘传说"] : final >= 4000 ? ["A", "夜空猎手"] : final >= 2500 ? ["B", "星河漫游者"]
              : final >= 1200 ? ["C", "追风小狐狸"] : ["D", "初露锋芒"];
   els.finalRank.textContent = "评级 " + rank[0] + " · " + rank[1];
-  els.finalRecords.textContent = "历史最远 " + bestDist + "m · 历史最高连击 " + bestCombo;
+  els.finalRecords.textContent = state.daily
+    ? "📅 " + state.dailyDate + " 今日最远 " + dailyRecord.bestDist + "m · 已完成 " + dailyRecord.plays + " 次"
+    : "历史最远 " + bestDist + "m · 历史最高连击 " + bestCombo;
   const recs = [recScore && "成绩", recDist && "距离", recCombo && "连击"].filter(Boolean);
-  els.newRecord.textContent = recs.length ? "🏆 新纪录：" + recs.join(" / ") + "！" : "";
+  els.newRecord.textContent = recs.length
+    ? (state.daily ? "🏆 今日新纪录：" : "🏆 新纪录：") + recs.join(" / ") + "！" : "";
   els.newRecord.style.display = recs.length ? "block" : "none";
+  $("btn-again").textContent = state.daily ? "再战今日挑战" : "再来一局";
   setMode("over");
 }
 const STAGES = [[500,"初露锋芒"],[1000,"疾风渐起"],[1500,"星河漫游"],[2000,"夜空猎手"],[2500,"流星赶月"],[3000,"星尘传说"]];
-let bannerHideTimer = null;
 function showBanner(title, sub){
   els.bannerTitle.textContent = title;
   els.bannerSub.textContent = sub || "";
@@ -518,21 +623,20 @@ function showBanner(title, sub){
   void els.banner.offsetWidth;           // 重启动画
   els.banner.classList.add("show");
   state.bannerCd = 2.1;
-  clearTimeout(bannerHideTimer);
-  bannerHideTimer = setTimeout(() => els.banner.classList.remove("show"), 1750);
+  state.bannerT = 1.75;  // 由 update 推进，暂停冻结（与 deathTimer 同一时钟）
 }
 
 /* ---------------- 输入 ---------------- */
 const keys = {};
 const jumpSources = new Set(), slideSources = new Set();
 function pressJump(source){
+  if (state.mode === "paused") { resumeGame(); return; }  // 恢复键不进跳跃源集合
   jumpSources.add(source || "key"); player.jumpHeld = true;
-  if (state.mode === "paused") { resumeGame(); return; }
   if (state.mode !== "playing") return;
   player.jumpBuffer = .12;
 }
 function releaseJump(source){
-  jumpSources.delete(source || "key");
+  if (!jumpSources.delete(source || "key")) return;  // 不是跳跃源的松开直接忽略
   if (jumpSources.size > 0) return;      // 还有手指/按键按着，别切断跳跃
   player.jumpHeld = false;
   if (player.vy < -330) player.vy = -330;      // 松开跳跃键 → 跳得低一点（可变跳高）
@@ -549,7 +653,7 @@ function pressSlide(on, source){
 }
 function pressDash(){
   if (state.mode !== "playing" || player.dashCd > 0 || player.dashing > 0 || player.dead) return;
-  player.dashing = .22; player.dashCd = 1.15; player.sliding = false;
+  player.dashing = .22; player.dashCd = 2.3; player.sliding = false;
   if (!player.grounded) player.vy = Math.min(player.vy, 60);
   AudioSys.dash(); state.shake = Math.max(state.shake, 3);
 }
@@ -566,7 +670,8 @@ window.addEventListener("keydown", e => {
   if (c === "ShiftLeft" || c === "ShiftRight" || c === "KeyJ" || c === "KeyK") pressDash();
   if (c === "KeyP" || c === "Escape") { state.mode === "playing" ? pauseGame() : resumeGame(); }
   if (c === "KeyM") toggleMute();
-  if (c === "Enter" && state.mode !== "playing") startGame();
+  // 回车只在菜单/结算开局；暂停时无操作，绝不误重开丢进度（继续用 P/Esc/空格）
+  if (c === "Enter" && (state.mode === "menu" || state.mode === "over")) startGame();
 });
 window.addEventListener("keyup", e => {
   keys[e.code] = false;
@@ -606,7 +711,12 @@ function toggleMute(){
 }
 // 按钮点完立刻失焦，否则之后按空格跳跃会把聚焦的按钮再触发一次（如误重开一局）
 document.querySelectorAll("button").forEach(b => b.addEventListener("click", () => b.blur()));
-$("btn-start").addEventListener("click", startGame);
+$("btn-start").addEventListener("click", () => startGame(false));
+$("btn-daily").addEventListener("click", () => {
+  if (dailyRecord.date !== todayStr()) dailyRecord = loadDaily();  // 页面开着跨了午夜
+  state.dailyDate = todayStr();
+  startGame(true);
+});
 $("btn-again").addEventListener("click", startGame);
 $("btn-resume").addEventListener("click", resumeGame);
 $("btn-restart-pause").addEventListener("click", startGame);
@@ -618,7 +728,8 @@ els.btnMute.addEventListener("click", toggleMute);
 els.btnShare.addEventListener("click", async () => {
   const final = Math.floor(state.score), dist = Math.floor(state.distance);
   const rank = final >= 6000 ? "S" : final >= 4000 ? "A" : final >= 2500 ? "B" : final >= 1200 ? "C" : "D";
-  const text = "🦊《星尘跃动》我跑了 " + dist + " 米，得分 " + final.toLocaleString() +
+  const text = (state.daily ? "📅 " + state.dailyDate + " 每日挑战：" : "") +
+    "🦊《星尘跃动》我跑了 " + dist + " 米，得分 " + final.toLocaleString() +
     "（评级 " + rank + "），收集 " + state.stars + " 颗星尘，最高 " + state.maxCombo +
     " 连击！成就 " + unlockedAch.size + "/" + ACHIEVEMENTS.length + "。你能跑得比我远吗？✨";
   let ok = false;
@@ -637,55 +748,59 @@ els.btnShare.addEventListener("click", async () => {
 
 /* ---------------- 生成：障碍 / 星尘 / 道具 ---------------- */
 function spawnStarArc(cx, cy, n, spread, goldenChance){
-  const goldenIdx = goldenChance && Math.random() < goldenChance ? (n / 2 | 0) : -1;
+  const goldenIdx = goldenChance && grnd() < goldenChance ? (n / 2 | 0) : -1;
   for (let i = 0; i < n; i++) {
     const t = n === 1 ? 0 : i / (n - 1) - .5;
     const golden = i === goldenIdx;
     starsArr.push({ x:cx + t * spread, y:cy - Math.cos(t * Math.PI) * 46, r:golden ? 17 : 11,
-                    taken:false, ph:rand(0,TAU), golden });
+                    taken:false, ph:rand(0,TAU), golden });  // ph 是视觉闪烁相位，保留真随机
   }
 }
 function spawnGolden(x, y){
   starsArr.push({ x, y, r:17, taken:false, ph:rand(0,TAU), golden:true });
 }
 function spawnPattern(){
-  const x = W + 90, roll = Math.random(), diff = clamp(state.distance / 2600, 0, 1);
+  // 超额结转：生成点左移本帧超出的量，布局与帧率/冲刺无关（每日挑战可复现的关键）
+  const x = W + 90 + Math.min(0, state.spawnIn), roll = grnd(), diff = clamp(state.distance / 2600, 0, 1);
   if (roll < .30) {                                   // 尖刺丛
-    const n = Math.random() < .35 + diff * .4 ? 3 : (Math.random() < .6 ? 2 : 1);
-    obstacles.push({ type:"spike", x, w:n * 30, h:rand(38, 52) });
-    if (Math.random() < .75) spawnStarArc(x + n * 15, GROUND_Y - 118, 5, 150);
+    const n = grnd() < .35 + diff * .4 ? 3 : (grnd() < .6 ? 2 : 1);
+    obstacles.push({ type:"spike", x, w:n * 30, h:grand(38, 52) });
+    if (grnd() < .75) spawnStarArc(x + n * 15, GROUND_Y - 118, 5, 150);
   } else if (roll < .52) {                            // 浮空岩石 / 星光风车（700m 后出现）
-    if (state.distance > 700 && Math.random() < .45) {
-      obstacles.push({ type:"windmill", x, y:GROUND_Y - 98, r:54, ang:rand(0,TAU), spin:rand(1.5, 2.1) * (Math.random() < .5 ? 1 : -1) });
-      if (Math.random() < .65) spawnStarArc(x, GROUND_Y - 30, 4, 130);   // 奖励滑铲钻过去
+    if (state.distance > 700 && grnd() < .45) {
+      const ang = grand(0, TAU);
+      obstacles.push({ type:"windmill", x, y:GROUND_Y - 98, r:54, ang, ang0:ang, wx:state.worldX,
+                       spin:grand(1.5, 2.1) * (grnd() < .5 ? 1 : -1) });
+      if (grnd() < .65) spawnStarArc(x, GROUND_Y - 30, 4, 130);   // 奖励滑铲钻过去
     } else {
-      const high = Math.random() < .5;
-      obstacles.push({ type:"rock", x, y: high ? GROUND_Y - 128 : GROUND_Y - 84, r:rand(24, 33), ph:rand(0,TAU) });
-      if (Math.random() < .6) spawnStarArc(x, GROUND_Y - 34, 4, 130);
+      const high = grnd() < .5;
+      obstacles.push({ type:"rock", x, y: high ? GROUND_Y - 128 : GROUND_Y - 84, r:grand(24, 33), ph:grand(0,TAU), wx:state.worldX });
+      if (grnd() < .6) spawnStarArc(x, GROUND_Y - 34, 4, 130);
     }
-  } else if (roll < .68) {                            // 石柱（跳上去或二段跳越过）
-    obstacles.push({ type:"pillar", x, w:44, h:rand(66, 104) });
-    if (Math.random() < .7) spawnStarArc(x + 22, GROUND_Y - 168, 5, 170);
+  } else if (roll < .68) {                            // 石柱（跳过去，别碰到柱身）
+    obstacles.push({ type:"pillar", x, w:44, h:grand(66, 104) });
+    if (grnd() < .7) spawnStarArc(x + 22, GROUND_Y - 168, 5, 170);
   } else if (roll < .80) {                            // 弹簧 + 高空星尘链
     springs.push({ x, y:GROUND_Y, squash:0 });
-    const goldAt = Math.random() < .3 ? 2 + (Math.random() * 2 | 0) : -1;
-    for (let i = 0; i < 6; i++) starsArr.push({ x:x + 70 + i * 52, y:GROUND_Y - 240 + Math.sin(i / 5 * Math.PI) * -34,
+    const goldAt = grnd() < .3 ? 2 + (grnd() * 2 | 0) : -1;
+    for (let i = 0; i < 6; i++) starsArr.push({ x:x + 70 + i * 52, y:GROUND_Y - 205 + Math.sin(i / 5 * Math.PI) * -34,
       r:i === goldAt ? 17 : 11, taken:false, ph:rand(0,TAU), golden:i === goldAt });
-    if (Math.random() < .55) obstacles.push({ type:"spike", x:x + 330, w:60, h:44 });
+    if (grnd() < .55) obstacles.push({ type:"spike", x:x + 330, w:60, h:44 });
   } else {                                            // 纯星尘奖励段
-    const cy = GROUND_Y - rand(60, 170);
+    const cy = GROUND_Y - grand(60, 170);
     spawnStarArc(x + 90, cy, 7, 260, .4);   // 奖励段有机会刷一颗金色大星尘
   }
-  // 下一段间隔：随速度放大，保证反应时间
-  state.spawnIn = rand(430, 640) + state.speed * rand(.55, .95) - diff * 90;
+  // 下一段间隔：随速度放大，保证反应时间；+= 结转超额量
+  state.spawnIn += grand(500, 700) + state.speed * grand(.55, .95) - diff * 60;
 }
 function spawnPowerup(){
-  if (obstacles.some(o => o.x > W - 60)) { state.powerIn = 300; return; }  // 别和障碍重叠刷出来
+  // 每日模式不做避障延迟，保证道具世界位置可复现
+  if (!state.daily && obstacles.some(o => o.x > W - 60)) { state.powerIn = 300; return; }
   const kinds = ["magnet","shield","double","slow"];
-  powerups.push({ kind:kinds[Math.random() * kinds.length | 0], x:W + 80, y:GROUND_Y - rand(96, 168), r:19, ph:rand(0,TAU) });
-  state.powerIn = rand(5200, 8200);
+  powerups.push({ kind:kinds[grnd() * kinds.length | 0], x:W + 80 + Math.min(0, state.powerIn),
+                  y:GROUND_Y - grand(96, 168), r:19, ph:rand(0,TAU) });
+  state.powerIn += grand(5200, 8200);
 }
-
 /* ---------------- 粒子与飘字 ---------------- */
 function burst(x, y, n, colors, power){
   if (particles.length > 300) particles.splice(0, particles.length - 300);
@@ -721,9 +836,10 @@ function hitObstacle(){
   }
   gameOver();
 }
+function comboWindow(){ return clamp(1850 / state.speed, 2.8, 4.8); }  // 连击窗口按世界距离（约两个生成间隔）
 function collectStar(s){
   s.taken = true; state.stars++; if (s.golden) state.golden++;
-  state.combo++; state.comboTimer = 2.6;
+  state.combo++; state.comboTimer = comboWindow();
   state.maxCombo = Math.max(state.maxCombo, state.combo);
   const mult = Math.min(5, 1 + Math.floor(state.combo / 8));
   const gain = (s.golden ? 50 : 10) * mult * (state.double > 0 ? 2 : 1);
@@ -753,6 +869,18 @@ function applyPower(kind){
 
 function update(dt){
   if (state.mode === "paused") return;   // 暂停就全冻结（天空/流星也不偷偷走）
+  // 横幅/成就 toast 与游戏同一时钟：暂停冻结，菜单/结算正常推进（死亡慢动作缩放不影响）
+  if (state.bannerT > 0) {
+    state.bannerT -= dt;
+    if (state.bannerT <= 0) els.banner.classList.remove("show");
+  }
+  if (achieveShowing) {
+    achieveT -= dt;
+    if (achieveT <= 0) {
+      if (!achieveGap) { els.achieveToast.classList.remove("show"); achieveGap = true; achieveT = .34; }
+      else showNextAchieve();
+    }
+  }
   state.dayT = (state.dayT + dt / 95) % 1;
   // 流星
   shootTimer -= dt;
@@ -784,7 +912,7 @@ function update(dt){
   }
   if (state.slowmo > 0) { state.slowmo -= dt; dt *= .32; }
   state.time += dt;
-  state.speed = Math.min(780, state.baseSpeed + state.distance * .16);
+  state.speed = Math.min(780, state.baseSpeed + state.distance * .19);
   const dashBoost = player.dashing > 0 ? 1.85 : 1;
   const slowFactor = state.slow > 0 ? .55 : 1;   // 慢动作：世界变慢，玩家跳跃手感不变
   const move = state.speed * dashBoost * slowFactor * dt;
@@ -792,7 +920,7 @@ function update(dt){
   if (!player.dead) {                    // 死了就不再涨距离/分数
     state.distance += move / 46;
     state.score += move / 46 * .9 * (state.double > 0 ? 2 : 1);
-    if (state.bannerCd <= 0 && !state.passedBest && state.score > best) {
+    if (state.bannerCd <= 0 && !state.passedBest && state.score > (state.daily ? dailyRecord.best : best)) {
       state.passedBest = true;
       showBanner("超越最佳！🏆", "继续冲，纪录正在被刷新");
       AudioSys.milestone();
@@ -800,9 +928,10 @@ function update(dt){
       const m = state.nextMilestone;
       state.nextMilestone += 500;
       const stage = [...STAGES].reverse().find(([d]) => m >= d);
-      showBanner(m + " 米！", (stage ? stage[1] + " · " : "") + "速度提升中，前方有金色星尘");
+      showBanner(m + " 米！", (stage ? stage[1] + " · " : "") +
+        (m === 500 ? "700 米后星光风车来袭，记得滑铲钻过去！" : "速度提升中，前方有金色星尘"));
       AudioSys.milestone();
-      spawnGolden(W + 260, GROUND_Y - 150);
+      spawnGolden(W + 260 - (state.distance - m) * 46, GROUND_Y - 150);  // 按超出里程碑的距离回退，世界位置恒定
     }
   }
 
@@ -866,7 +995,10 @@ function update(dt){
 
   for (const o of obstacles) {
     o.x -= move;
-    if (o.type === "windmill") o.ang += o.spin * dt * (state.slow > 0 ? .55 : 1);
+    if (o.type === "windmill") {  // 转角按世界距离推进：同一位置相位恒定（每日可复现，慢动作/冲刺不改相位）
+      if (o.ang0 === undefined) { o.ang0 = o.ang; o.wx = state.worldX; }
+      o.ang = o.ang0 + o.spin * (state.worldX - o.wx) / 520;
+    }
     if (player.dead) continue;
     if (o.type === "spike") {
       const hb = { x:o.x + 7, y:GROUND_Y - o.h + 12, w:o.w - 14, h:o.h - 12 };
@@ -875,7 +1007,7 @@ function update(dt){
       const hb = { x:o.x + 5, y:GROUND_Y - o.h, w:o.w - 10, h:o.h };
       if (box.x < hb.x + hb.w && box.x + box.w > hb.x && box.y < hb.y + hb.h && box.y + box.h > hb.y) hitObstacle();
     } else if (o.type === "rock") {
-      const ry = o.y + Math.sin(state.time * 2 + o.ph) * 7;
+      const ry = o.y + Math.sin((o.wx === undefined ? 0 : state.worldX - o.wx) * .004 + o.ph) * 7;
       const dx = pcx - o.x, dy = pcy - ry;
       if (dx * dx + dy * dy < Math.pow(o.r + 19, 2)) hitObstacle();
     } else if (o.type === "windmill") {
@@ -898,7 +1030,8 @@ function update(dt){
   for (const sp of springs) {
     sp.x -= move; sp.squash = Math.max(0, sp.squash - dt * 5);
     if (!player.dead && Math.abs(player.x - sp.x) < 34 && player.y > GROUND_Y - 26 && player.vy >= -60) {
-      player.vy = -1380; player.grounded = false; player.jumps = 1; sp.squash = 1;
+      player.vy = -1180; player.grounded = false; player.jumps = 1; sp.squash = 1;
+      player.coyote = 0; player.jumpBuffer = 0;  // 弹簧不是地面，不给土狼跳（防三段跳）
       player.squash = 1.3; AudioSys.spring(); state.shake = Math.max(state.shake, 2.5);
       burst(sp.x, GROUND_Y - 8, 14, ["#8be9fd","#ffffff","#ffd166"], 230);
       floater(sp.x, GROUND_Y - 70, "弹！", "#8be9fd", 18);
@@ -948,13 +1081,15 @@ function updateHud(force){
   if (force || s !== lastShownScore) {
     lastShownScore = s;
     els.score.textContent = s.toLocaleString();
-    els.dist.textContent = Math.floor(state.distance) + " m" + (best > 0 ? " · 最佳 " + best.toLocaleString() : "");
+    els.dist.textContent = Math.floor(state.distance) + " m" +
+      (state.daily ? " · 📅今日最佳 " + dailyRecord.best.toLocaleString()
+                   : best > 0 ? " · 最佳 " + best.toLocaleString() : "");
   }
   const mult = Math.min(5, 1 + Math.floor(state.combo / 8));
   if (state.combo >= 4) {
     els.combo.style.opacity = clamp(state.comboTimer / .5, 0, 1);
     els.comboNum.textContent = state.combo + " 连击" + (mult > 1 ? " · x" + mult : "");
-    const pulse = 1 + Math.max(0, state.comboTimer - 2.35) * 1.6;
+    const pulse = 1 + Math.max(0, state.comboTimer - (comboWindow() - .25)) * 1.6;
     els.combo.style.transform = "translateX(-50%) scale(" + pulse.toFixed(3) + ")";
   } else els.combo.style.opacity = 0;
   const setPow = (el, bar, on, frac) => {
@@ -966,7 +1101,7 @@ function updateHud(force){
   setPow(els.powDouble, els.powBars.double, state.double > 0, state.double / 10);
   setPow(els.powSlow, els.powBars.slow, state.slow > 0, state.slow / 6);
   // 冲刺冷却条（满格 = 可冲刺）；触屏冲刺按钮同步变暗
-  const dashFrac = player.dashCd <= 0 ? 1 : 1 - player.dashCd / 1.15;
+  const dashFrac = player.dashCd <= 0 ? 1 : 1 - player.dashCd / 2.3;
   els.powBars.dash.style.width = (dashFrac * 100).toFixed(1) + "%";
   els.powDash.style.opacity = dashFrac >= 1 ? 1 : .55;
   if (els.tDash) els.tDash.style.opacity = dashFrac >= 1 ? 1 : .45;
@@ -1012,6 +1147,32 @@ function drawBackground(pal){
     ctx.strokeStyle = g; ctx.lineWidth = 2.6; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(shooting.x, shooting.y); ctx.lineTo(shooting.x + 130, shooting.y - 58); ctx.stroke();
   }
+  // 极光带（v4 新增）：三条正弦光带，additive 叠加，只在天空上半部
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const auroraCols = ["rgba(94,234,212,", "rgba(167,139,250,", "rgba(255,143,171,"];
+  for (let band = 0; band < 3; band++) {
+    const baseY = 58 + band * 34;
+    const amp = 16 + band * 7;
+    const ag = ctx.createLinearGradient(0, baseY - 34, 0, baseY + 58);
+    ag.addColorStop(0, auroraCols[band] + "0)");
+    ag.addColorStop(.45, auroraCols[band] + (0.13 - band * 0.025).toFixed(3) + ")");
+    ag.addColorStop(1, auroraCols[band] + "0)");
+    ctx.fillStyle = ag;
+    ctx.beginPath();
+    for (let x = -8; x <= W + 8; x += 16) {
+      const y = baseY + Math.sin(x * .006 + state.time * .35 + band * 1.9 + state.worldX * .0006) * amp
+                      + Math.sin(x * .017 - state.time * .22 + band) * 6;
+      x === -8 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    for (let x = W + 8; x >= -8; x -= 16) {
+      const y = baseY + 52 + Math.sin(x * .006 + state.time * .35 + band * 1.9 + state.worldX * .0006) * amp
+                      + Math.sin(x * .017 - state.time * .22 + band) * 6;
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
   // 月亮 + 光晕
   const mx = W - 168 - Math.sin(state.dayT * TAU) * 26, my = 104 + Math.cos(state.dayT * TAU) * 16;
   const halo = ctx.createRadialGradient(mx, my, 8, mx, my, 128);
@@ -1072,6 +1233,24 @@ function drawGround(pal){
     const x = ((i * 211 - state.worldX * 1.0) % (W + 220) + W + 220) % (W + 220) - 110;
     ctx.beginPath(); ctx.moveTo(x, GROUND_Y + 30 + (i % 3) * 16); ctx.lineTo(x + 74, GROUND_Y + 30 + (i % 3) * 16); ctx.stroke();
   }
+  // 地平线反光带 + 狐狸彩色倒影光晕（v4 新增，画在实体/狐狸之前所以在它们下方）
+  const sheen = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y + 46);
+  sheen.addColorStop(0, pal.glow + ".30)");
+  sheen.addColorStop(1, pal.glow + "0)");
+  ctx.fillStyle = sheen; ctx.fillRect(0, GROUND_Y + 2, W, 46);
+  const airK = clamp((GROUND_Y - player.y) / 300, 0, 1);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = .34 * (1 - airK * .7);
+  ctx.fillStyle = SKINS[skinIdx].mid;
+  ctx.beginPath();
+  ctx.ellipse(player.x + 4, GROUND_Y + 15, 46 * (1 - airK * .35), 8.5 * (1 - airK * .35), 0, 0, TAU);
+  ctx.fill();
+  ctx.globalAlpha = .16 * (1 - airK * .7);
+  ctx.beginPath();
+  ctx.ellipse(player.x + 4, GROUND_Y + 24, 66 * (1 - airK * .3), 6, 0, 0, TAU);
+  ctx.fill();
+  ctx.restore();
 }
 function starPath(x, y, r, rot){
   ctx.beginPath();
@@ -1110,6 +1289,21 @@ function drawEntities(pal){
   const ringColors = { magnet:"#ff8fab", shield:"#8be9fd", double:"#ffd166", slow:"#c3a6ff" };
   for (const p of powerups) {
     const bob = Math.sin(state.time * 2.6 + p.ph) * 6;
+    // 道具光环脉冲（v4 新增）：两圈错相扩散环，越远越淡
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let ring = 0; ring < 2; ring++) {
+      const rp = ((state.time * .9 + p.ph * .16 + ring * .5) % 1 + 1) % 1;
+      ctx.globalAlpha = (1 - rp) * .5;
+      ctx.strokeStyle = ringColors[p.kind];
+      ctx.lineWidth = 2.6 - rp * 1.6;
+      ctx.beginPath(); ctx.arc(p.x, p.y + bob, p.r + 6 + rp * 26, 0, TAU); ctx.stroke();
+    }
+    // 底部光点：道具在地面的投影，提示拾取高度
+    ctx.globalAlpha = .20;
+    ctx.fillStyle = ringColors[p.kind];
+    ctx.beginPath(); ctx.ellipse(p.x, GROUND_Y + 10, 20, 4.5, 0, 0, TAU); ctx.fill();
+    ctx.restore();
     ctx.save();
     ctx.shadowColor = ringColors[p.kind]; ctx.shadowBlur = 22;
     ctx.fillStyle = "rgba(22,18,58,.82)";
@@ -1147,6 +1341,24 @@ function drawEntities(pal){
   }
   // 障碍
   for (const o of obstacles) {
+    // 障碍地面投影 + 接近预警（v4 新增）：浮空障碍靠影子判断位置，地面障碍近身时脚下泛红光
+    ctx.save();
+    if (o.type === "rock" || o.type === "windmill") {
+      ctx.globalAlpha = .30; ctx.fillStyle = "#05041a";
+      ctx.beginPath(); ctx.ellipse(o.x, GROUND_Y + 9, o.r * .92, 6.5, 0, 0, TAU); ctx.fill();
+      ctx.globalAlpha = .16; ctx.fillStyle = "#ff8fab";
+      ctx.beginPath(); ctx.ellipse(o.x, GROUND_Y + 9, o.r * .62, 4, 0, 0, TAU); ctx.fill();
+    } else {
+      const ocx = o.x + o.w / 2, odx = ocx - player.x;
+      if (odx > 0 && odx < 300 && state.mode === "playing" && !player.dead) {
+        const warn = (1 - odx / 300) * (.35 + .3 * Math.sin(state.time * 10));
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = clamp(warn, 0, .65);
+        ctx.fillStyle = "#ff5d7d";
+        ctx.beginPath(); ctx.ellipse(ocx, GROUND_Y + 8, o.w * .85 + 14, 7, 0, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
     if (o.type === "spike") {
       const n = Math.round(o.w / 30);
       for (let i = 0; i < n; i++) {
@@ -1178,8 +1390,8 @@ function drawEntities(pal){
       ctx.closePath(); ctx.fill();
       ctx.restore();
     } else if (o.type === "rock") {
-      const ry = o.y + Math.sin(state.time * 2 + o.ph) * 7;
-      ctx.save(); ctx.translate(o.x, ry); ctx.rotate(Math.sin(state.time * 1.3 + o.ph) * .16);
+      const ry = o.y + Math.sin((o.wx === undefined ? 0 : state.worldX - o.wx) * .004 + o.ph) * 7;
+      ctx.save(); ctx.translate(o.x, ry); ctx.rotate(Math.sin((o.wx === undefined ? 0 : state.worldX - o.wx) * .0026 + o.ph) * .16);
       ctx.shadowColor = "rgba(157,123,255,.8)"; ctx.shadowBlur = 18;
       const g = ctx.createRadialGradient(-o.r * .35, -o.r * .4, 4, 0, 0, o.r * 1.15);
       g.addColorStop(0, "#8d84c4"); g.addColorStop(.6, "#4d4684"); g.addColorStop(1, "#2b2660");
@@ -1282,6 +1494,20 @@ function drawFox(){
   ctx.beginPath(); ctx.ellipse(0, bodyY, sliding ? 34 : 30, sliding ? 15 : 19, sliding ? -.06 : -.1, 0, TAU); ctx.fill();
   ctx.fillStyle = cream;   // 肚皮
   ctx.beginPath(); ctx.ellipse(7, bodyY + 8, 19, 10.5, -.12, 0, TAU); ctx.fill();
+  // 背部轮廓光（v4 新增）：沿身体上缘一条亮弧，和天空光源方向一致
+  ctx.save();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,255,255,.55)";
+  ctx.lineWidth = 2.4; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.ellipse(0, bodyY, sliding ? 32 : 28, sliding ? 13.5 : 17.5, sliding ? -.06 : -.1, Math.PI * 1.08, Math.PI * 1.78);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,.28)";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.ellipse(0, bodyY, sliding ? 32 : 28, sliding ? 13.5 : 17.5, sliding ? -.06 : -.1, Math.PI * 1.18, Math.PI * 1.62);
+  ctx.stroke();
+  ctx.restore();
 
   /* 近侧腿 */
   ctx.strokeStyle = skin.mid; ctx.lineWidth = 9.5;
@@ -1332,9 +1558,18 @@ function drawFox(){
   ctx.beginPath(); ctx.ellipse(hx + 24.5, hy + 3.5, 4.4, 3.6, 0, 0, TAU); ctx.fill();
   ctx.strokeStyle = "rgba(91,42,53,.75)"; ctx.lineWidth = 1.8; ctx.lineCap = "round";
   ctx.beginPath(); ctx.arc(hx + 17, hy + 8, 5.5, .25, 1.7); ctx.stroke();
-  // 腮红
-  ctx.fillStyle = "rgba(255,120,150,.5)";
-  ctx.beginPath(); ctx.ellipse(hx + 2, hy + 8, 6.5, 4, 0, 0, TAU); ctx.fill();
+  // 脸部轮廓光 + 双层腮红（v4 替换原腮红块）
+  ctx.save(); ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2.2; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.ellipse(hx, hy, 20.5, 18, 0, Math.PI * 1.12, Math.PI * 1.72); ctx.stroke();
+  const blushG = ctx.createRadialGradient(hx + 2, hy + 8, 1, hx + 2, hy + 8, 8);
+  blushG.addColorStop(0, "rgba(255,110,145,.62)");
+  blushG.addColorStop(1, "rgba(255,110,145,0)");
+  ctx.fillStyle = blushG;
+  ctx.beginPath(); ctx.ellipse(hx + 2, hy + 8, 8, 5, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = "rgba(255,150,175,.45)";
+  ctx.beginPath(); ctx.ellipse(hx - 1, hy + 6.5, 3.2, 2.1, -.3, 0, TAU); ctx.fill();
+  ctx.restore();
   // 眼睛
   const dead = !!player.dead;
   ctx.strokeStyle = "#40222b"; ctx.fillStyle = "#40222b"; ctx.lineWidth = 2.6;
@@ -1346,9 +1581,19 @@ function drawFox(){
   } else if (sliding || state.mode === "menu") {
     ctx.beginPath(); ctx.arc(hx + 8.5, hy - 2, 5, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();  // 开心闭眼
   } else {
-    ctx.beginPath(); ctx.ellipse(hx + 8.5, hy - 3, 3.6, 5, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.beginPath(); ctx.arc(hx + 9.8, hy - 5, 1.5, 0, TAU); ctx.fill();
+    ctx.save(); ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.ellipse(hx + 8.5, hy - 3, 3.9, 5.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#8a4b1f";   // 琥珀色虹膜
+    ctx.beginPath(); ctx.ellipse(hx + 9.1, hy - .8, 2.2, 2.9, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#2a161c";   // 瞳孔
+    ctx.beginPath(); ctx.ellipse(hx + 9.3, hy - 2.4, 1.5, 2.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#fff";      // 主高光
+    ctx.beginPath(); ctx.arc(hx + 10, hy - 5.2, 1.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.85)";   // 小反光
+    ctx.beginPath(); ctx.arc(hx + 7.4, hy - .6, .8, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "#40222b"; ctx.lineWidth = 1.9; ctx.lineCap = "round";   // 眼尾小睫毛
+    ctx.beginPath(); ctx.moveTo(hx + 12, hy - 6.5); ctx.quadraticCurveTo(hx + 14.6, hy - 8.2, hx + 15.8, hy - 9.6); ctx.stroke();
+    ctx.restore();
   }
   ctx.shadowBlur = 0;
   ctx.restore();
